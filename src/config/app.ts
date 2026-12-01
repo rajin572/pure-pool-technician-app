@@ -8,7 +8,7 @@ export const appConfig = {
   useRefreshToken: true,
 
   otpLength: 6,
-  /** Backend rule for register / reset / change password: 10-72 characters */
-  minPasswordLength: 10,
+  /** Backend rule for register / reset / change password: 12-72 characters */
+  minPasswordLength: 12,
   maxPasswordLength: 72,
 } as const;

@@ -16,7 +16,7 @@ import { FLUTTER_INPUT } from "@/lib/flutterText";
 import FlutterIcon from "@/components/ui/FlutterIcon";
 
 const WARN = "#EF9A3C";
-/** Display text -> backend value (the technician corrections accept these enums; "Bromine" is not one, so it is not offered, Q-47). */
+/** Display text -> backend enum value (Q-47). The backend water type enum includes BROMINE. */
 type Option = { label: string; value: string };
 const POOL_TYPES: Option[] = [
   { label: "Residential", value: "RESIDENTIAL" },
@@ -25,6 +25,7 @@ const POOL_TYPES: Option[] = [
 const WATER_TYPES: Option[] = [
   { label: "Chlorine", value: "CHLORINE" },
   { label: "Saltwater", value: "SALTWATER" },
+  { label: "Bromine", value: "BROMINE" },
 ];
 const SURFACE_MATERIALS: Option[] = [
   { label: "Tile", value: "TILE" },

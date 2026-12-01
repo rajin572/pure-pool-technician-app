@@ -18,6 +18,7 @@ export const ENDPOINTS = {
 
   // technician
   technicianHome: "technician/home",
+  technicianLocation: "technician/location",
 
   // catalog
   fieldCatalog: "catalog/field",

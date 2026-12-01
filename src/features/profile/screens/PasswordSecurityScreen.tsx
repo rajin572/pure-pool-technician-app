@@ -57,10 +57,10 @@ export default function PasswordSecurityScreen() {
     setIsDeleting(true);
     try {
       // The backend only records a request for the office: the account and the session stay active (Q-49)
-      const res = await requestDeletion().unwrap();
+      await requestDeletion().unwrap();
       setDialogVisible(false);
       setIsDeleting(false);
-      successMsg("Request sent", res.data.message);
+      successMsg("Request submitted", "The office will contact you.");
     } catch (e) {
       setIsDeleting(false);
       errorMsg("Error", getErrorMessage(e));

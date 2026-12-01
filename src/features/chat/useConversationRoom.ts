@@ -18,7 +18,7 @@ interface Options {
  * Live updates for one open conversation: joins `conversation:<id>`, merges `message:new` into the cached messages
  * (deduped by `_id`, so a message the sender already patched in from the POST response is not added twice) and applies
  * `conversation:read` to the read ticks. Marking incoming messages read stays with the screen (it reacts to the cache).
- * Returns `joined` (true while live updates flow; the screen polls only while it is false) and `resyncs`.
+ * Returns `joined` (true while live updates flow; there is no polling) and `resyncs`.
  */
 export function useConversationRoom({ id, enabled, onRead }: Options): { joined: boolean; resyncs: number } {
   const dispatch = useAppDispatch();

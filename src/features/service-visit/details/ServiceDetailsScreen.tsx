@@ -3,7 +3,7 @@ import { Fragment, ReactNode, useState } from "react";
 import { Alert, Linking, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { EvaluatedReading, ReportWaterReading, VisitEquipment } from "@/api/types";
-import { useCompleteInstallationMutation, useUpdateVisitStatusMutation } from "@/api/visitsApi";
+import { useCompleteInstallationMutation } from "@/api/visitsApi";
 import { AppText } from "@/components/ui/AppText";
 import GradientButton from "@/components/ui/GradientButton";
 import QueryState from "@/components/ui/QueryState";
@@ -48,7 +48,6 @@ const WARRANTY: Record<string, { text: string; color: string } | undefined> = {
 export default function ServiceDetailsScreen() {
   const { jobId } = useLocalSearchParams<{ jobId?: string; status?: string }>();
   const v = useVisitContext(jobId);
-  const [updateStatus, { isLoading: starting }] = useUpdateVisitStatusMutation();
   const [completeInstallation, { isLoading: completing }] = useCompleteInstallationMutation();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -92,18 +91,8 @@ export default function ServiceDetailsScreen() {
   const onCall = () => phone && open(`tel:${phone.replace(/\s+/g, "")}`);
   const onNavigate = () => maps && open(maps);
 
-  /** "Start Service": the customer is told the technician is on the way (EN_ROUTE); arrival is confirmed in step 0 of the flow. */
-  const onStartService = async () => {
-    if (starting) return;
-    if (status === "SCHEDULED" || status === "ASSIGNED") {
-      const res = await updateStatus({ id: visit._id, body: { status: "EN_ROUTE" } });
-      if ("error" in res) {
-        errorMsg("Could not start the service", getErrorMessage(res.error));
-        return;
-      }
-    }
-    go("/(main)/service-visit", { jobId: visit._id });
-  };
+  /** "Start Service" opens the visit flow; step 0 has "I'm on my way" (EN_ROUTE, the customer is told) and then "Confirm Arrival". */
+  const onStartService = () => go("/(main)/service-visit", { jobId: visit._id });
   const onReportIssue = () => go("/(main)/report-incident", { poolId: pool?._id ?? "", poolName: pool?.name ?? "", visitId: visit._id });
 
   const onCompleteInstallation = () =>
@@ -404,7 +393,7 @@ export default function ServiceDetailsScreen() {
       {/* Bottom bar */}
       {canStart ? (
         <View style={tw`w-full px-4 pt-3 pb-4 bg-white border-t border-line`}>
-          <GradientButton text="Start Service" height={48} onPress={onStartService} disabled={starting} />
+          <GradientButton text="Start Service" height={48} onPress={onStartService} />
           <Pressable onPress={onReportIssue} style={tw`mt-[10px] items-center`}>
             <AppText weight="bold" cls="text-sm text-danger">
               Report Issue

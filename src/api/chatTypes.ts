@@ -22,6 +22,17 @@ export interface Conversation {
   unreadCount: number;
 }
 
+/** Socket `conversation:updated` (sent to `user:<id>`); `unreadCount` is the recipient's own. */
+export interface ConversationUpdatedEvent {
+  conversationId: string;
+  kind: ConversationKind;
+  status?: "OPEN" | "CLOSED";
+  handledBy?: string | null;
+  lastMessageAt?: string | null;
+  lastMessage: { text: string; at: string; senderId?: string | null; source?: MessageSource } | null;
+  unreadCount: number;
+}
+
 export type MessageSource = "HUMAN" | "AI" | "SYSTEM";
 
 /** One message. `senderId` is populated in lists, a bare id in the `POST` response, and absent on SYSTEM messages. */

@@ -2,6 +2,7 @@ import { Tabs } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import TechTabBar from "@/components/navigation/TechTabBar";
 import RealtimeBridge from "@/features/realtime/RealtimeBridge";
+import useLocationHeartbeat from "@/features/realtime/useLocationHeartbeat";
 import { colors } from "@/lib/tailwind";
 
 /**
@@ -9,6 +10,7 @@ import { colors } from "@/lib/tailwind";
  * The bar sits below the screens (not floating).
  */
 export default function TabsLayout() {
+  useLocationHeartbeat(); // foreground position for the office's team map (Q-39)
   return (
     <>
       <StatusBar style="dark" />

@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 import { authApi } from "@/api/authApi";
 import { baseApi } from "@/api/baseApi";
+import { chatApi } from "@/api/chatApi";
+import type { ConversationUpdatedEvent } from "@/api/chatTypes";
 import type { NotificationItem } from "@/api/types";
 import { connectSocket, disconnectSocket, isSocketConnected, isSocketWanted, onSocket, reconnectSocket, setTokenRefresher, socketTokenNearExpiry } from "@/lib/socket";
 import { successMsg } from "@/lib/toast";
@@ -27,6 +29,7 @@ const tagsFor = (n: Partial<NotificationItem>): Tag[] => {
  * logout) and turns server events into RTK Query cache invalidations. Renders nothing.
  *
  *  - `notification:new`  invalidate the affected tags + a quiet toast with the title
+ *  - `conversation:updated` patch the cached chat list row (last message, unread count) or refetch the list for a new chat
  *  - `connect` (after a drop) invalidate Conversation + Notification (+ visits) to fetch what was missed
  *  - app back to foreground: reconnect if the connection died in the background, refresh missed items
  * Chat rooms (`message:new`, `conversation:read`) are handled by `features/chat/useConversationRoom`.
@@ -55,6 +58,23 @@ export default function RealtimeBridge() {
         // the message is already on screen when that chat is open
         const inOpenChat = n.resourceType === "Conversation" && !!n.resourceId && activeConversationIds().has(String(n.resourceId));
         if (n.title && !inOpenChat) successMsg(n.title, n.body || undefined);
+      }),
+      onSocket("conversation:updated", (p: ConversationUpdatedEvent | undefined) => {
+        if (!p?.conversationId) return;
+        // patch the cached row (last message, unread count) at once; a chat not in the list yet (new) refetches the list
+        let found = false;
+        dispatch(
+          chatApi.util.updateQueryData("getConversations", undefined, (draft) => {
+            const c = draft.data.find((x) => x._id === p.conversationId);
+            if (!c) return;
+            found = true;
+            c.unreadCount = p.unreadCount;
+            c.lastMessageAt = p.lastMessageAt ?? c.lastMessageAt;
+            c.lastMessage = p.lastMessage ?? c.lastMessage;
+            if (p.status) c.status = p.status;
+          }),
+        );
+        if (!found) dispatch(baseApi.util.invalidateTags([{ type: "Conversation", id: "LIST" }]));
       }),
       onSocket("connect", () => {
         if (hasConnected) resync(); // reconnect: fetch what arrived while offline

@@ -51,8 +51,8 @@ export default function ChangePasswordScreen() {
       errorMsg("Error", "Please fill in all fields");
       return;
     }
-    if (n.length < 10 || n.length > 72) {
-      errorMsg("Error", "New password must be 10 to 72 characters");
+    if (n.length < 12 || n.length > 72) {
+      errorMsg("Error", "New password must be 12 to 72 characters");
       return;
     }
     if (n !== cf) {

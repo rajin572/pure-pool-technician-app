@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useUploadFilesMutation, uploadImages } from "@/api/uploadApi";
 import { useSaveReportDraftMutation, useSubmitReportMutation, useUpdateVisitStatusMutation } from "@/api/visitsApi";
-import type { EquipmentChange, FieldCatalog, ReportFlag, VisitReportBody, VisitReportDoc, WaterRange } from "@/api/types";
+import { useUpdateEquipmentMutation } from "@/api/poolsApi";
+import type { EquipmentChange, EquipmentStatus, FieldCatalog, ReportFlag, VisitReportBody, VisitReportDoc, WaterRange } from "@/api/types";
 import { go } from "@/features/profile/nav";
-import { getErrorMessage } from "@/lib/errors";
+import { getErrorMessage, getErrorStatus } from "@/lib/errors";
 import { errorMsg } from "@/lib/toast";
 import type { VisitContext } from "./useVisitContext";
 import { readingKey } from "./visitFormat";
@@ -26,8 +27,10 @@ export interface ChemicalEntry {
   /** backend unit code (kg, g, L, ml, tablets, units) */
   unit: string;
   catalogItemId?: string;
-  /** the backend asks for it when the quantity is over the allowance (no input for it in the design, D-11) */
+  /** why the quantity is above the allowance (backend `chemicals[].reason`, required by the submit when over it, D-11) */
   reason?: string;
+  /** the allowance the backend worked out on an earlier submit (`allowanceQuantity`); unknown on a first report */
+  allowance?: number;
 }
 
 export interface PartEntry {
@@ -42,8 +45,19 @@ export interface EquipmentEntry {
   id: string;
   name: string;
   serial: string;
+  /** "Working OK" ticked; unticked = needs attention (status + notes below) */
   checked: boolean;
+  /** what an unticked unit gets: its backend status */
+  status: AttentionStatus;
+  notes: string;
 }
+
+/** Statuses a technician can give a unit that needs attention (backend `status` enum on PATCH /equipment/:id). */
+export type AttentionStatus = Extract<EquipmentStatus, "REPAIR_NEEDED" | "REPLACED">;
+export const ATTENTION_STATUSES: { value: AttentionStatus; label: string }[] = [
+  { value: "REPAIR_NEEDED", label: "Repair needed" },
+  { value: "REPLACED", label: "Replaced" },
+];
 
 export const TOTAL_STEPS = 7; // 0..6
 
@@ -77,6 +91,7 @@ interface Initial {
   equipmentChanges: EquipmentChange[];
   customerNote: string;
   officeNote: string;
+  recommendation: string;
 }
 
 /** Furthest step the saved draft shows was finished (a draft carries no step number; arrays are always present, so use what is filled). */
@@ -121,11 +136,12 @@ function buildInitial(visit: VisitContext, catalog: FieldCatalog): Initial {
       unit: saved?.unit ?? c.unit ?? "kg",
       quantity: saved?.quantity ?? c.defaultQuantity ?? 1,
       reason: saved?.reason,
+      allowance: saved?.allowanceQuantity,
     };
   });
   for (const d of draftChemicals) {
     if (!chemicals.some((c) => (d.catalogItemId && c.catalogItemId === d.catalogItemId) || c.name.toLowerCase() === d.name.toLowerCase()))
-      chemicals.push({ name: d.name, catalogItemId: d.catalogItemId, selected: true, unit: d.unit, quantity: d.quantity, reason: d.reason });
+      chemicals.push({ name: d.name, catalogItemId: d.catalogItemId, selected: true, unit: d.unit, quantity: d.quantity, reason: d.reason, allowance: d.allowanceQuantity });
   }
 
   const parts: PartEntry[] = (draft?.parts ?? []).map((p) => ({
@@ -146,6 +162,7 @@ function buildInitial(visit: VisitContext, catalog: FieldCatalog): Initial {
     equipmentChanges: draft?.equipmentChanges ?? [],
     customerNote: draft?.customerNotes ?? "",
     officeNote: draft?.internalNotes ?? "",
+    recommendation: draft?.recommendation ?? "",
   };
 }
 
@@ -205,6 +222,10 @@ export function useServiceVisitController(visit: VisitContext, catalog: FieldCat
     setChemicals((c) => c.map((x, i) => (i === index ? { ...x, selected: !x.selected } : x)));
   const setChemicalQuantity = (index: number, quantity: number) =>
     setChemicals((c) => c.map((x, i) => (i === index ? { ...x, quantity } : x)));
+  const setChemicalReason = (index: number, reason: string) =>
+    setChemicals((c) => c.map((x, i) => (i === index ? { ...x, reason } : x)));
+  /** set when the submit was refused for a missing reason: the reason fields then show on the chosen chemicals (D-11) */
+  const [reasonRequired, setReasonRequired] = useState(false);
   const addCustomChemical = (name: string, amount: number, unit: string) =>
     setChemicals((c) => [...c, { name, selected: true, quantity: amount, unit }]);
 
@@ -213,25 +234,65 @@ export function useServiceVisitController(visit: VisitContext, catalog: FieldCat
     setParts((p) => [...p, { name, info, quantity, catalogItemId }]);
   const removePart = (index: number) => setParts((p) => p.filter((_, i) => i !== index));
 
-  // The pool's units come from the visit (GET /visits/:id); only the ticking is local (ids of the unticked ones), so a refetch after add / replace keeps it.
-  const [unticked, setUnticked] = useState<string[]>([]);
-  const equipmentSection: EquipmentEntry[] = visit.equipment.map((e) => ({
-    id: e._id,
-    name: [e.brand, e.type, e.model].filter(Boolean).join(" "),
-    serial: e.serialNumber ?? "",
-    checked: !unticked.includes(e._id),
-  }));
-  const toggleEquipment = (index: number) => {
+  // The pool's units come from the visit (GET /visits/:id). A unit is "Working OK" while its backend status is ACTIVE; what the technician
+  // changed is kept locally (`edits`, by id) until "Continue" sends it with PATCH /equipment/:id, so a refetch after add / replace keeps it.
+  type EquipmentEdit = { ok?: boolean; status?: AttentionStatus; notes?: string };
+  const [edits, setEdits] = useState<Record<string, EquipmentEdit>>({});
+  /** last status + notes sent per unit, so going back and pressing Continue again does not resend them */
+  const sentEquipment = useRef<Record<string, string>>({});
+  const equipmentSection: EquipmentEntry[] = visit.equipment.map((e) => {
+    const edit = edits[e._id];
+    return {
+      id: e._id,
+      name: [e.brand, e.type, e.model].filter(Boolean).join(" "),
+      serial: e.serialNumber ?? "",
+      checked: edit?.ok ?? e.status === "ACTIVE",
+      status: edit?.status ?? (e.status === "REPLACED" ? "REPLACED" : "REPAIR_NEEDED"),
+      notes: edit?.notes ?? "",
+    };
+  });
+  const editEquipment = (index: number, patch: EquipmentEdit) => {
     const id = equipmentSection[index]?.id;
-    if (id) setUnticked((u) => (u.includes(id) ? u.filter((x) => x !== id) : [...u, id]));
+    if (id) setEdits((m) => ({ ...m, [id]: { ...m[id], ...patch } }));
   };
+  const toggleEquipment = (index: number) => editEquipment(index, { ok: !equipmentSection[index]?.checked });
+  const setEquipmentStatus = (index: number, status: AttentionStatus) => editEquipment(index, { status });
+  const setEquipmentNotes = (index: number, notes: string) => editEquipment(index, { notes });
 
-  /** the live /equipment calls (add / replace) are also listed in the report as `equipmentChanges[]` */
+  /** the live /equipment calls (add / replace / status) are also listed in the report as `equipmentChanges[]` */
   const [equipmentChanges, setEquipmentChanges] = useState<EquipmentChange[]>(init.equipmentChanges);
   const recordEquipmentChange = (change: EquipmentChange) =>
     setEquipmentChanges((c) => [...c, { ...change, at: new Date().toISOString() }]);
 
-  const replacedPartsCount = parts.length + equipmentSection.filter((e) => !e.checked).length;
+  const [updateEquipment] = useUpdateEquipmentMutation();
+  /**
+   * PATCH /equipment/:id for every unit whose status differs from the server's (ticked = ACTIVE, unticked = the chosen status),
+   * or that got notes. The visit must be IN_PROGRESS. Returns the changes recorded, for the report body.
+   */
+  const saveEquipmentStatuses = async (): Promise<EquipmentChange[]> => {
+    const recorded: EquipmentChange[] = [];
+    for (const e of equipmentSection) {
+      const server = visit.equipment.find((x) => x._id === e.id);
+      if (!server) continue;
+      const status: EquipmentStatus = e.checked ? "ACTIVE" : e.status;
+      const notes = e.checked ? "" : e.notes.trim();
+      const signature = `${status}|${notes}`;
+      if (status === server.status && !notes) continue;
+      if (sentEquipment.current[e.id] === signature) continue;
+      await updateEquipment({ id: e.id, body: { status, ...(notes ? { notes } : {}) } }).unwrap();
+      sentEquipment.current[e.id] = signature;
+      const change: EquipmentChange = { action: "STATUS_CHANGED", equipmentId: e.id, type: server.type, status, ...(notes ? { notes } : {}), at: new Date().toISOString() };
+      recorded.push(change);
+      setEquipmentChanges((c) => [...c, change]);
+    }
+    return recorded;
+  };
+
+  /** parts + units replaced during the visit (replace flow, or status set to Replaced), including the choices not yet saved */
+  const replacedPartsCount =
+    parts.length +
+    equipmentChanges.filter((c) => c.action === "REPLACED" || c.status === "REPLACED").length +
+    equipmentSection.filter((e) => !e.checked && e.status === "REPLACED").length;
 
   /** opens Request a quote with this visit's pool and visit prefilled */
   const onRequestQuote = () => {
@@ -242,6 +303,7 @@ export function useServiceVisitController(visit: VisitContext, catalog: FieldCat
   // ── Step 5: Notes ──
   const [customerNote, setCustomerNote] = useState(init.customerNote);
   const [officeNote, setOfficeNote] = useState(init.officeNote);
+  const [recommendation, setRecommendation] = useState(init.recommendation);
 
   // ── Saving / Step 6: Review & Complete ──
   const [uploadFiles] = useUploadFilesMutation();
@@ -251,6 +313,7 @@ export function useServiceVisitController(visit: VisitContext, catalog: FieldCat
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const busyRef = useRef(false);
+  const excessReasonRefused = useRef(false);
   const [submittedVisible, setSubmittedVisible] = useState(false);
   const [flags, setFlags] = useState<ReportFlag[]>([]);
 
@@ -269,7 +332,7 @@ export function useServiceVisitController(visit: VisitContext, catalog: FieldCat
   };
 
   /** the report fields of the steps finished so far (`upTo` = the step whose Continue was pressed) */
-  const buildBody = (upTo: number, before: string[], after: string[]): VisitReportBody => {
+  const buildBody = (upTo: number, before: string[], after: string[], extraChanges: EquipmentChange[] = []): VisitReportBody => {
     const body: VisitReportBody = {};
     if (upTo >= 1) body.beforePhotos = before.map((url) => ({ url }));
     if (upTo >= 2)
@@ -286,15 +349,16 @@ export function useServiceVisitController(visit: VisitContext, catalog: FieldCat
           name: c.name,
           quantity: c.quantity,
           unit: c.unit,
-          ...(c.reason ? { reason: c.reason } : {}),
+          ...(c.reason?.trim() ? { reason: c.reason.trim() } : {}),
         }));
       body.parts = parts.map((p) => ({ ...(p.catalogItemId ? { catalogItemId: p.catalogItemId } : {}), name: p.name, quantity: p.quantity, unit: "pcs" }));
-      body.equipmentChanges = equipmentChanges;
+      body.equipmentChanges = [...equipmentChanges, ...extraChanges];
     }
     if (upTo >= 4) body.afterPhotos = after.map((url) => ({ url }));
     if (upTo >= 5) {
       body.customerNotes = customerNote;
       body.internalNotes = officeNote;
+      if (recommendation.trim()) body.recommendation = recommendation.trim().slice(0, 2000);
     }
     return body;
   };
@@ -316,6 +380,14 @@ export function useServiceVisitController(visit: VisitContext, catalog: FieldCat
     }
   };
 
+  /** Step 0 "I'm on my way": the visit goes EN_ROUTE and the customer is told. Only an ASSIGNED visit can do it. */
+  const [onTheWay, setOnTheWay] = useState(visit.status !== "ASSIGNED");
+  const markOnTheWay = () =>
+    guarded("Could not update the status", async () => {
+      await updateStatus({ id: visit.visitId as string, body: { status: "EN_ROUTE" } }).unwrap();
+      setOnTheWay(true);
+    });
+
   /** Step 0 "Confirm Arrival": the visit goes IN_PROGRESS (drafts and equipment writes need it). */
   const confirmArrival = () =>
     guarded("Could not confirm the arrival", async () => {
@@ -327,7 +399,19 @@ export function useServiceVisitController(visit: VisitContext, catalog: FieldCat
     guarded("Could not save the visit", async () => {
       const before = step >= 1 ? await uploadPhotos(beforePhotos, setBeforePhotos) : beforePhotos;
       const after = step >= 4 ? await uploadPhotos(afterPhotos, setAfterPhotos) : afterPhotos;
-      await saveDraft({ id: visit.visitId as string, body: buildBody(step, before, after) }).unwrap();
+      // step 3 (Work Done): the units' status goes to PATCH /equipment/:id first, so the draft already lists those changes
+      const newChanges = step === 3 ? await saveEquipmentStatuses() : [];
+      const res = await saveDraft({ id: visit.visitId as string, body: buildBody(step, before, after, newChanges) }).unwrap();
+      // the draft answers with each chemical's allowance: show the reason field now, before the final submit
+      const allowances = new Map((res.data.chemicals ?? []).map((c) => [c.name, c.allowanceQuantity]));
+      if (step === 3) {
+        const next = chemicals.map((c) => ({ ...c, allowance: allowances.get(c.name) ?? c.allowance }));
+        setChemicals(next);
+        if (next.some((c) => c.selected && c.allowance != null && c.quantity > c.allowance && !c.reason?.trim())) {
+          setReasonRequired(true);
+          throw new Error("A chemical is above its allowance. Add a reason for the office, then continue.");
+        }
+      }
     });
 
   /** Step 6 "Complete Service": the visit becomes SUBMITTED and the office gets the report. */
@@ -337,12 +421,26 @@ export function useServiceVisitController(visit: VisitContext, catalog: FieldCat
       async () => {
         const before = await uploadPhotos(beforePhotos, setBeforePhotos);
         const after = await uploadPhotos(afterPhotos, setAfterPhotos);
-        const res = await submitReport({ id: visit.visitId as string, body: buildBody(5, before, after) }).unwrap();
+        let res;
+        try {
+          res = await submitReport({ id: visit.visitId as string, body: buildBody(5, before, after) }).unwrap();
+        } catch (e) {
+          if (getErrorStatus(e) === 422 && /reason required/i.test(getErrorMessage(e))) excessReasonRefused.current = true;
+          throw e;
+        }
         setFlags(res.data.flags ?? []);
         setSubmittedVisible(true);
       },
       setIsSubmitting,
-    );
+    ).then((ok) => {
+      // the backend refuses a report whose chemicals are above the allowance without a reason: take the technician back to them
+      if (!ok && excessReasonRefused.current) {
+        excessReasonRefused.current = false;
+        setReasonRequired(true);
+        setCurrentStep(3);
+      }
+      return ok;
+    });
 
   /** the bottom button of every step */
   const onContinue = async () => {
@@ -350,22 +448,32 @@ export function useServiceVisitController(visit: VisitContext, catalog: FieldCat
       await completeService();
       return;
     }
+    // step 0 of an ASSIGNED visit: first "I'm on my way" (stay on the step), then "Confirm Arrival"
+    if (currentStep === 0 && !onTheWay) {
+      await markOnTheWay();
+      return;
+    }
     const ok = currentStep === 0 ? await confirmArrival() : await saveStep(currentStep);
     if (ok) nextStep();
   };
 
+  /** step 0 shortcut: the technician is already at the pool, skip "on my way" */
+  const arrivedAlready = async () => {
+    if (await confirmArrival()) nextStep();
+  };
+
   return {
-    currentStep, setCurrentStep, nextStep, previousStep, onContinue,
+    currentStep, setCurrentStep, nextStep, previousStep, onContinue, onTheWay, arrivedAlready,
     elapsedSeconds, elapsedLabel,
     visit,
     beforePhotos, afterPhotos, addBeforePhoto, addAfterPhoto, removeBeforePhoto, removeAfterPhoto,
     readings, ranges, bump, lastLabel,
     tasks, toggleTask,
-    chemicals, toggleChemical, setChemicalQuantity, addCustomChemical,
+    chemicals, toggleChemical, setChemicalQuantity, setChemicalReason, reasonRequired, addCustomChemical,
     parts, addPart, removePart,
-    equipmentSection, toggleEquipment, recordEquipmentChange,
+    equipmentSection, toggleEquipment, setEquipmentStatus, setEquipmentNotes, recordEquipmentChange,
     replacedPartsCount, onRequestQuote,
-    customerNote, setCustomerNote, officeNote, setOfficeNote,
+    customerNote, setCustomerNote, officeNote, setOfficeNote, recommendation, setRecommendation,
     isSaving, isSubmitting, completeService, submittedVisible, flags,
   };
 }

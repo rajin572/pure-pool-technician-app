@@ -408,7 +408,7 @@ export interface ReportFlag {
 
 /** Free-form record the app keeps for each live equipment call made during the visit (`equipmentChanges[]`). */
 export interface EquipmentChange {
-  action: "ADDED" | "REPLACED";
+  action: "ADDED" | "REPLACED" | "STATUS_CHANGED";
   equipmentId?: string;
   replacedEquipmentId?: string;
   type?: string;
@@ -433,6 +433,7 @@ export interface VisitReportDoc {
   equipmentChanges?: EquipmentChange[];
   customerNotes?: string;
   internalNotes?: string;
+  recommendation?: string;
   flags?: ReportFlag[];
   durationMinutes?: number;
   returnReason?: string;
@@ -449,6 +450,8 @@ export interface VisitReportBody {
   equipmentChanges?: EquipmentChange[];
   customerNotes?: string;
   internalNotes?: string;
+  /** optional, max 2000 chars; shown to the customer on the approved report */
+  recommendation?: string;
 }
 
 /** The technician may only move a visit to these. SUBMITTED comes from the report call. */

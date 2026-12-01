@@ -37,6 +37,11 @@ export const chatApi = baseApi.injectEndpoints({
         }
       },
     }),
+    /** Technician starts (or reopens) the chat with the office: body `{}` -> the existing OPEN DIRECT chat (200) or a new one (201); 503 when no office staff exist. */
+    startOfficeConversation: b.mutation<ApiResponse<Pick<Conversation, "_id">>, void>({
+      query: () => ({ url: ENDPOINTS.conversations, method: "POST", body: {} }),
+      invalidatesTags: [LIST_TAG],
+    }),
     markConversationRead: b.mutation<ApiResponse<{ marked: number }>, { id: string }>({
       query: ({ id }) => ({ url: ENDPOINTS.conversationRead(id), method: "POST" }),
       invalidatesTags: [LIST_TAG],
@@ -49,5 +54,6 @@ export const {
   useGetMessagesQuery,
   useLazyGetMessagesQuery,
   useSendMessageMutation,
+  useStartOfficeConversationMutation,
   useMarkConversationReadMutation,
 } = chatApi;

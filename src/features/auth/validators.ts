@@ -17,8 +17,8 @@ export function emailError(raw: string): string {
 
 export function newPasswordError(v: string): string {
   if (!v) return "Password is required";
-  // backend rule (reset / change): 10-72 characters
-  if (v.length < 10) return "Password must be at least 10 characters";
+  // backend rule (reset / change): 12-72 characters
+  if (v.length < 12) return "Password must be at least 12 characters";
   if (v.length > 72) return "Password must be at most 72 characters";
   if (!/[A-Z]/.test(v)) return "Must contain at least one uppercase letter";
   if (!/[0-9]/.test(v)) return "Must contain at least one number";

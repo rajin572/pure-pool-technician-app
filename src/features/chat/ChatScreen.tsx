@@ -2,9 +2,12 @@ import { Image } from "expo-image";
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useGetConversationsQuery } from "@/api/chatApi";
+import { useGetConversationsQuery, useStartOfficeConversationMutation } from "@/api/chatApi";
 import type { Conversation } from "@/api/chatTypes";
 import { AppText, fontFamily } from "@/components/ui/AppText";
+import GradientButton from "@/components/ui/GradientButton";
+import { getErrorMessage } from "@/lib/errors";
+import { errorMsg } from "@/lib/toast";
 import QueryState from "@/components/ui/QueryState";
 import { useAuth } from "@/hooks/useAuth";
 import { go } from "@/features/profile/nav";
@@ -14,7 +17,7 @@ import { FLUTTER_INPUT } from "@/lib/flutterText";
 import FlutterIcon from "@/components/ui/FlutterIcon";
 import { initialOf, othersOf, rowTime } from "./utils";
 
-/** Port of feature/chat/chat_screen.dart. Real conversations from `GET /conversations`; the office starts the chats. */
+/** Port of feature/chat/chat_screen.dart. Real conversations from `GET /conversations`; with none yet the technician starts the chat with the office (`POST /conversations`). */
 export default function ChatScreen() {
   const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
@@ -29,6 +32,16 @@ export default function ChatScreen() {
     if (q === "") return list;
     return list.filter((c) => c.title.toLowerCase().includes(q) || c.participants.some((p) => p.name.toLowerCase().includes(q)));
   }, [conversations, searchQuery]);
+
+  const [startChat, { isLoading: starting }] = useStartOfficeConversationMutation();
+  const onStart = async () => {
+    try {
+      const res = await startChat().unwrap();
+      go("/chat-details", { conversationId: res.data._id });
+    } catch (e) {
+      errorMsg("Could not start the chat", getErrorMessage(e));
+    }
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -72,9 +85,17 @@ export default function ChatScreen() {
           ItemSeparatorComponent={() => <View style={tw`h-px bg-line`} />}
           ListEmptyComponent={
             <View style={tw`flex-1 items-center justify-center px-6`}>
-              <AppText cls="text-sm text-nav-muted text-center">
-                {conversations.length === 0 ? "No conversations yet. Your office will start a chat with you." : "No participants found"}
-              </AppText>
+              {conversations.length === 0 ? (
+                <>
+                  <AppText cls="text-sm text-nav-muted text-center">No conversations yet.</AppText>
+                  <View style={tw`h-4`} />
+                  <View style={tw`w-full max-w-[240px]`}>
+                    <GradientButton text="Message the office" onPress={onStart} disabled={starting} />
+                  </View>
+                </>
+              ) : (
+                <AppText cls="text-sm text-nav-muted text-center">No participants found</AppText>
+              )}
             </View>
           }
           renderItem={({ item }) => (

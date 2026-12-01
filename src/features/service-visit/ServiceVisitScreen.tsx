@@ -18,7 +18,7 @@ import AddChemicalSheet from "./AddChemicalSheet";
 import AddEquipmentSheet from "./AddEquipmentSheet";
 import AddPartSheet from "./AddPartSheet";
 import ServiceSubmittedDialog from "./ServiceSubmittedDialog";
-import { READING_KEYS, ReadingKey, ServiceVisitContext, ServiceVisitController, TOTAL_STEPS, chemicalStep, readingState, useServiceVisitController } from "./serviceVisitStore";
+import { ATTENTION_STATUSES, READING_KEYS, ReadingKey, ServiceVisitContext, ServiceVisitController, TOTAL_STEPS, chemicalStep, readingState, useServiceVisitController } from "./serviceVisitStore";
 import { VisitContext, useVisitContext } from "./useVisitContext";
 import FlutterIcon from "@/components/ui/FlutterIcon";
 
@@ -528,6 +528,27 @@ function ChemicalRow({ c, i }: C & { i: number }) {
           }}
         />
       </View>
+      {/* D-11: the office needs a reason once the amount is over the allowance (known from an earlier submit, or after the backend asked) */}
+      {(chem.allowance != null && chem.quantity > chem.allowance) || c.reasonRequired ? (
+        <View>
+          <Gap h={12} />
+          <AppText weight="semibold" cls="text-sm">
+            Reason for the extra chemicals
+          </AppText>
+          <Gap h={8} />
+          <View style={tw`h-16 p-3 bg-white rounded-lg border border-nav-line`}>
+            <TextInput
+              value={chem.reason ?? ""}
+              onChangeText={(t) => c.setChemicalReason(i, t)}
+              multiline
+              textAlignVertical="top"
+              placeholder="Optional"
+              placeholderTextColor="#5E6062"
+              style={[FLUTTER_INPUT_ML, [tw`flex-1 p-0 text-sm text-ink`, { fontFamily: fontFamily(chem.reason ? "medium" : "regular"), lineHeight: 21 }]]}
+            />
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -599,16 +620,21 @@ function EquipmentCard({ c, onAdd, onReplace }: C & { onAdd: () => void; onRepla
           return (
             <View key={e.id}>
               <View style={tw`px-3 py-[10px] flex-row items-center`}>
-                <Pressable onPress={() => c.toggleEquipment(i)}>
-                  <CheckBox checked={e.checked} />
-                </Pressable>
-                <View style={tw`w-[10px]`} />
                 <View style={tw`flex-1`}>
                   <AppText weight="bold" cls="text-base">
                     {e.name}
                   </AppText>
                   <Gap h={4} />
                   <AppText cls="text-sm text-muted">{serialText}</AppText>
+                  <Gap h={8} />
+                  {/* ticked = working fine; unticked = needs attention (status + notes below) */}
+                  <Pressable onPress={() => c.toggleEquipment(i)} style={tw`flex-row items-center self-start`}>
+                    <CheckBox checked={e.checked} />
+                    <View style={tw`w-2`} />
+                    <AppText weight="semibold" cls="text-sm">
+                      Working OK
+                    </AppText>
+                  </Pressable>
                 </View>
                 <View style={tw`w-2`} />
                 <Pressable
@@ -620,6 +646,42 @@ function EquipmentCard({ c, onAdd, onReplace }: C & { onAdd: () => void; onRepla
                   </AppText>
                 </Pressable>
               </View>
+              {!e.checked ? (
+                <View style={tw`px-3 pb-3`}>
+                  <AppText weight="semibold" cls="text-sm">
+                    Needs attention
+                  </AppText>
+                  <Gap h={8} />
+                  <View style={tw`flex-row`}>
+                    {ATTENTION_STATUSES.map((s) => {
+                      const on = e.status === s.value;
+                      return (
+                        <Pressable
+                          key={s.value}
+                          onPress={() => c.setEquipmentStatus(i, s.value)}
+                          style={tw`mr-2 px-3 py-[7px] rounded-xl border ${on ? "bg-[#EAF3FF] border-primary" : "bg-white border-nav-line"}`}
+                        >
+                          <AppText weight="bold" cls={`text-sm ${on ? "text-primary" : "text-muted"}`}>
+                            {s.label}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <Gap h={8} />
+                  <View style={tw`h-16 p-3 bg-white rounded-lg border border-nav-line`}>
+                    <TextInput
+                      value={e.notes}
+                      onChangeText={(t) => c.setEquipmentNotes(i, t)}
+                      multiline
+                      textAlignVertical="top"
+                      placeholder="Notes (optional)"
+                      placeholderTextColor="#5E6062"
+                      style={[FLUTTER_INPUT_ML, [tw`flex-1 p-0 text-sm text-ink`, { fontFamily: fontFamily(e.notes ? "medium" : "regular"), lineHeight: 21 }]]}
+                    />
+                  </View>
+                </View>
+              ) : null}
               {i !== count - 1 ? <Divider /> : null}
             </View>
           );
@@ -633,7 +695,7 @@ function EquipmentCard({ c, onAdd, onReplace }: C & { onAdd: () => void; onRepla
 
 function WorkDone({ c, openSheet, onReplace }: C & { openSheet: (s: "chemical" | "part" | "equipment") => void; onReplace: (id: string) => void }) {
   return (
-    <ScrollView contentContainerStyle={tw`px-4 pb-4`} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={tw`px-4 pb-4`} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <Subtitle text="Record the work completed and items replaced." />
       <Gap h={14} />
       <SectionLabel text="Tasks Selection" />
@@ -672,7 +734,7 @@ function WorkDone({ c, openSheet, onReplace }: C & { openSheet: (s: "chemical" |
 }
 
 // ═══ STEP 5 — Notes ════════════════════════════════════════════
-function NoteCard({ title, value, onChange }: { title: string; value: string; onChange: (v: string) => void }) {
+function NoteCard({ title, value, onChange, placeholder = "Add Note" }: { title: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
   return (
     <View style={tw`w-full p-3 ${cardCls}`}>
       <AppText weight="bold" cls="text-sm text-primary">
@@ -685,7 +747,7 @@ function NoteCard({ title, value, onChange }: { title: string; value: string; on
           onChangeText={onChange}
           multiline
           textAlignVertical="top"
-          placeholder="Add Note"
+          placeholder={placeholder}
           placeholderTextColor="#5E6062"
           // Flutter: typed text Onest 14 w500 ink, hint Onest 14 w400 grey
           style={[FLUTTER_INPUT_ML, [tw`flex-1 p-0 text-sm text-ink`, { fontFamily: fontFamily(value ? "medium" : "regular"), lineHeight: 21 }]]}
@@ -703,6 +765,8 @@ function Notes({ c }: C) {
       <NoteCard title="Customer Note" value={c.customerNote} onChange={c.setCustomerNote} />
       <Gap h={12} />
       <NoteCard title="Office Notes" value={c.officeNote} onChange={c.setOfficeNote} />
+      <Gap h={12} />
+      <NoteCard title="Recommendation for the customer" value={c.recommendation} onChange={c.setRecommendation} placeholder="Add Recommendation (optional)" />
     </ScrollView>
   );
 }
@@ -1036,7 +1100,16 @@ function ServiceVisitFlow({ visit, catalog }: { visit: VisitContext; catalog: Fi
 
         {/* Bottom button */}
         <View style={tw`px-4 py-2`}>
-          <GradientButton text={BUTTON_TEXT[step]} height={52} onPress={c.onContinue} disabled={busy} />
+          <GradientButton text={step === 0 && !c.onTheWay ? "I'm on my way" : BUTTON_TEXT[step]} height={52} onPress={c.onContinue} disabled={busy} />
+          {step === 0 && !c.onTheWay ? (
+            <View style={tw`items-center`}>
+              <Pressable onPress={c.arrivedAlready} disabled={busy} style={({ pressed }) => [tw`h-12 min-w-16 px-3 items-center justify-center`, { opacity: pressed ? 0.6 : 1 }]}>
+                <AppText weight="semibold" cls="text-sm text-body">
+                  I have already arrived
+                </AppText>
+              </Pressable>
+            </View>
+          ) : null}
           {step === 2 ? (
             // M3 TextButton: 40px tall but MaterialTapTargetSize.padded reserves 48px in the layout
             <View style={tw`items-center`}>

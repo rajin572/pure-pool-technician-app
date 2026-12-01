@@ -111,7 +111,7 @@ export default function ChatDetailsScreen() {
 
   const conversation: Conversation | undefined = data?.meta?.conversation;
 
-  // saved messages: latest page + older pages, deduped by _id (polling/socket/POST can all deliver the same row), newest first
+  // saved messages: latest page + older pages, deduped by _id (socket/POST/refetch can all deliver the same row), newest first
   const messages = useMemo(() => {
     const byId = new Map<string, ConversationMessage>();
     for (const m of older) byId.set(m._id, m);
@@ -161,11 +161,11 @@ export default function ChatDetailsScreen() {
     markRead({ id })
       .unwrap()
       .catch(() => {
-        markedRef.current = null; // try again on the next message or poll
+        markedRef.current = null; // try again on the next message
       });
   }, [id, meId, data, newestUnread, markRead]);
 
-  // back from the background / another screen: reload at once instead of waiting for the next poll
+  // back from the background / another screen: reload at once to pick up what arrived meanwhile
   const wasLive = useRef(live);
   useEffect(() => {
     if (live && !wasLive.current && id) refetch();
