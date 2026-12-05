@@ -14,6 +14,8 @@ interface LabeledFieldProps {
   iconColor?: string;
   hint?: string;
   obscureText?: boolean;
+  /** A password input (hidden or shown): fixed text style and no keyboard suggestions, see the TextInput below. */
+  isPassword?: boolean;
   readOnly?: boolean;
   suffix?: ReactNode;
   keyboardType?: KeyboardTypeOptions;
@@ -28,6 +30,7 @@ export default function LabeledField({
   iconColor = colors.ink,
   hint,
   obscureText = false,
+  isPassword = false,
   readOnly = false,
   suffix,
   keyboardType,
@@ -48,13 +51,23 @@ export default function LabeledField({
           onChangeText={onChangeText}
           editable={!readOnly}
           secureTextEntry={obscureText}
-          keyboardType={keyboardType}
+          // A shown password is a plain text input: "visible-password" keeps the keyboard's predictive text off it
+          keyboardType={isPassword && !obscureText ? "visible-password" : keyboardType}
+          // Passwords (hidden or shown): no capitals, correction or suggestions. On Android the keyboard's
+          // suggestions made the input blank itself after two letters.
+          autoCapitalize={isPassword ? "none" : undefined}
+          autoCorrect={isPassword ? false : undefined}
+          spellCheck={isPassword ? false : undefined}
+          autoComplete={isPassword ? "off" : undefined}
+          importantForAutofill={isPassword ? "no" : undefined}
+          underlineColorAndroid="transparent"
           placeholder={hint}
           placeholderTextColor={colors.placeholder}
-          // Flutter: typed text Onest 13 w600, hint Onest 14 w400
+          // Flutter: typed text Onest 13 w600, hint Onest 14 w400. A password field keeps one style, hidden or shown:
+          // switching font family and size when the first character arrives re-creates the native input and drops the text.
           style={[FLUTTER_INPUT, [
-            tw`flex-1 ml-3 text-ink py-0 ${value ? "text-[13px]" : "text-sm"}`,
-            { fontFamily: fontFamily(value ? "semibold" : "regular") },
+            tw`flex-1 ml-3 text-ink py-0 ${value && !isPassword ? "text-[13px]" : "text-sm"}`,
+            { fontFamily: fontFamily(value && !isPassword ? "semibold" : "regular") },
           ]]}
         />
         {suffix}

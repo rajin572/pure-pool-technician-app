@@ -6,6 +6,7 @@ import type { HomeVisit } from "@/api/types";
 import { useLazyGetVisitsQuery } from "@/api/visitsApi";
 import { AppText } from "@/components/ui/AppText";
 import QueryState from "@/components/ui/QueryState";
+import SpinLoader from "@/components/ui/SpinLoader";
 import ScreenHeader from "@/components/ui/ScreenHeader";
 import { shortDateLabel, timeLabel, visitAddress, visitCustomer, visitTitle } from "@/features/home/visit";
 import { go } from "@/features/profile/nav";
@@ -81,7 +82,7 @@ export default function MyWorksScreen() {
 
       {isLoading && works.length === 0 ? (
         <View style={tw`flex-1 items-center justify-center`}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <SpinLoader />
         </View>
       ) : (
         <ScrollView

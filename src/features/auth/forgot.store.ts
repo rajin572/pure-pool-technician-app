@@ -20,6 +20,7 @@ const store = createStore({
   otp: emptyOtp(),
   resendTimer: 45,
   canResendOtp: false,
+  isResending: false,
   /** returned by POST /auth/verify-reset-code, consumed by POST /auth/reset-password */
   resetToken: "",
   // Step 3
@@ -86,9 +87,11 @@ export async function verifyResetOtp() {
 }
 
 export async function resendResetOtp() {
-  if (!store.get().canResendOtp) return;
+  // One request at a time: the mail can take a few seconds and a second tap would send a second code.
+  if (!store.get().canResendOtp || store.get().isResending) return;
 
   try {
+    set({ isResending: true });
     // no separate resend endpoint: "resend" = forgot-password again
     await call(api.forgotPassword.initiate({ email: store.get().email.trim() })).unwrap();
     successMsg("Success", "OTP resent successfully");
@@ -96,6 +99,8 @@ export async function resendResetOtp() {
     startResendTimer();
   } catch (e) {
     errorMsg("Error", getErrorMessage(e));
+  } finally {
+    set({ isResending: false });
   }
 }
 

@@ -9,25 +9,26 @@ import { SearchField } from "./components";
 
 const poolAddress = (p: PoolListItem) => [p.propertyId?.address, p.propertyId?.city].filter(Boolean).join(", ");
 
+/** The field is "Customer Name": show the customer, with the pool after it ("Din Islam Razin · Main Pool"). */
+const pickedLabel = (p: PoolListItem) => [p.customerId?.name, p.name].filter(Boolean).join(" · ");
+
 function PoolRow({ pool, onPress }: { pool: PoolListItem; onPress: () => void }) {
   const address = poolAddress(pool);
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [tw`p-3 flex-row items-center`, pressed && tw`bg-black/5`]}>
       <View style={tw`w-10 h-10 rounded-lg bg-[#F0F1F3] items-center justify-center`}>
         <AppText weight="bold" cls="text-base text-muted">
-          {(pool.name ?? "?").trim().charAt(0).toUpperCase()}
+          {(pool.customerId?.name ?? pool.name ?? "?").trim().charAt(0).toUpperCase()}
         </AppText>
       </View>
       <View style={tw`w-3`} />
       <View style={tw`flex-1`}>
         <AppText weight="bold" cls="text-sm text-ink" numberOfLines={1}>
+          {pool.customerId?.name ?? "Customer"}
+        </AppText>
+        <AppText weight="medium" cls="text-xs text-body mt-0.5" numberOfLines={1}>
           {pool.name ?? "Pool"}
         </AppText>
-        {pool.customerId?.name ? (
-          <AppText weight="medium" cls="text-xs text-body mt-0.5" numberOfLines={1}>
-            {pool.customerId.name}
-          </AppText>
-        ) : null}
         {address ? (
           <AppText weight="medium" cls="text-xs text-nav-muted mt-0.5" numberOfLines={1}>
             {address}
@@ -78,7 +79,7 @@ export default function PoolPicker({
 
   return (
     <View>
-      <SearchField value={value ? (value.name ?? "") : text} onChange={onType} onFocus={() => setOpen(true)} hint={hint} inputSize={inputSize} hintSize={hintSize} gap={gap} />
+      <SearchField value={value ? pickedLabel(value) : text} onChange={onType} onFocus={() => setOpen(true)} hint={hint} inputSize={inputSize} hintSize={hintSize} gap={gap} />
       {open && !value ? (
         <View style={tw`mt-2 bg-white rounded-[10px] border border-line overflow-hidden`}>
           <QueryState
@@ -96,7 +97,7 @@ export default function PoolPicker({
                   pool={p}
                   onPress={() => {
                     onChange(p);
-                    setText(p.name ?? "");
+                    setText(pickedLabel(p));
                     setOpen(false);
                   }}
                 />

@@ -14,6 +14,7 @@ export default function ForgotPasswordOtpScreen() {
       canResend={s.canResendOtp}
       seconds={s.resendTimer}
       onResend={resendResetOtp}
+      resending={s.isResending}
       isLoading={s.isLoading}
       onVerify={verifyResetOtp}
     />

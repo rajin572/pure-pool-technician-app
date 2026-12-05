@@ -1,9 +1,10 @@
 import { ReactNode } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { View } from "react-native";
 import { AppText } from "@/components/ui/AppText";
 import GradientButton from "@/components/ui/GradientButton";
+import SpinLoader from "@/components/ui/SpinLoader";
 import { getErrorMessage, isPendingReview } from "@/lib/errors";
-import tw, { colors } from "@/lib/tailwind";
+import tw from "@/lib/tailwind";
 
 interface QueryStateProps {
   isLoading?: boolean;
@@ -26,7 +27,7 @@ export default function QueryState({ isLoading, error, onRetry, isEmpty, emptyTe
   if (isLoading) {
     return (
       <View style={tw`flex-1 items-center justify-center py-10 ${cls}`}>
-        <ActivityIndicator color={colors.primary} />
+        <SpinLoader />
       </View>
     );
   }

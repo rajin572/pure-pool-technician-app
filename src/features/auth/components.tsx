@@ -311,22 +311,24 @@ export function ResendRow({
   canResend,
   seconds,
   onResend,
+  resending = false,
 }: {
   canResend: boolean;
   seconds: number;
   onResend: () => void;
+  resending?: boolean;
 }) {
   return (
     <View style={tw`flex-row items-center`}>
       <AppText weight="semibold" cls="text-[14px] text-muted">
         {"Didn't get the code? "}
       </AppText>
-      <Pressable disabled={!canResend} onPress={onResend}>
+      <Pressable disabled={!canResend || resending} onPress={onResend}>
         <AppText
           weight="bold"
-          cls={`text-[14px] ${canResend ? "text-primary" : "text-[#1668D666]"}`}
+          cls={`text-[14px] ${canResend && !resending ? "text-primary" : "text-[#1668D666]"}`}
         >
-          Resend it
+          {resending ? "Sending..." : "Resend it"}
         </AppText>
       </Pressable>
       <View style={tw`flex-1`} />
@@ -352,6 +354,7 @@ export function OtpScreenBody(props: {
   canResend: boolean;
   seconds: number;
   onResend: () => void;
+  resending?: boolean;
   isLoading: boolean;
   onVerify: () => void;
 }) {
@@ -381,6 +384,7 @@ export function OtpScreenBody(props: {
         canResend={props.canResend}
         seconds={props.seconds}
         onResend={props.onResend}
+        resending={props.resending}
       />
       <Gap h={28} />
       <AuthButton

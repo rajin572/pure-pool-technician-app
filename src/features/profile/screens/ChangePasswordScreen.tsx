@@ -23,6 +23,7 @@ function PasswordField({ label, value, onChangeText }: { label: string; value: s
       iconColor={colors.placeholder}
       hint="Enter Your Password"
       obscureText={hidden}
+      isPassword
       suffix={
         <Pressable onPress={() => setHidden((h) => !h)} style={tw`pl-2`}>
           <FlutterIcon name={hidden ? "visibility_off_outlined" : "visibility_outlined"} size={20} color={colors.placeholder} />
